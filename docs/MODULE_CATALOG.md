@@ -1,12 +1,13 @@
 # Reusable module catalog
 
-All modules contain runnable JavaScript references under `modules/<id>/` and can be copied separately. Migrations and React admin components are integration references, not independently runnable services.
+All modules contain runnable JavaScript references under `modules/<id>/`; adapters and migrations are selected separately. These are integration references, not independently deployed services.
 
 | Module | Variants / responsibilities | Level |
 |---|---|---|
 | `identity` | Profile validation, lifecycle and normalized identifiers; pluggable authenticated principal | Core reference |
-| `authorization` | `simple` RBAC, `scoped` multi-role feature/action grants, functional duties, geographic hierarchy | Core reference |
+| `authorization` | Simple RBAC; multi-role functional + geography-scoped RBAC | Core reference |
 | `tenant` | Single tenant, dedicated managed or shared tenant context; deny cross-tenant | Core reference |
+| `security` | JWT/DB-backed principal, refresh rotation, OTP, shared auth throttle, CSRF/CORS, headers, body limits and production secret checks | Core reference; consuming app must wire it |
 | `database` | Parameterized SQL contracts, identifier validation; PostgreSQL and D1 starter schemas | Core reference |
 | `geo` | GPS coordinates/evidence, geographic hierarchy, serviceability rules | Core reference |
 | `survey` | Versioned forms, dynamic question validation, targeted submission windows | Core reference |
@@ -14,20 +15,26 @@ All modules contain runnable JavaScript references under `modules/<id>/` and can
 | `approvals` | Maker-checker, reviewer separation and state validation | Core reference |
 | `cms` | Localized content, draft/review/published lifecycle, versions | Core reference |
 | `reporting` | Allowlisted group/metric aggregations, operational metrics, CSV | Core reference |
-| `admin` | `operational` and `governance` navigation presets; permission-driven visibility | Core reference; UI reference separate |
-| `audit` | Append-only audit event shape, safe metadata, event GPS | Core reference; persistence injected |
+| `admin` | Operational and governance navigation presets; permission-driven visibility | Core reference; UI reference separate |
+| `audit` | Append-only audit event shape, expanded sensitive-data redaction | Core reference; persistence injected |
 | `billing` | Dynamic rule precedence, discount, taxes, integer-minor-unit quotes | Core reference; regulatory review required |
 | `workflow` | Named states, allowed transitions and guard policy | Core reference |
 | `feature-flags` | Module visibility per tenant and role, fail-closed | Core reference |
-| `storage` | Object key validation, pre-signed upload/download via provider | Core reference |
+| `storage` | Object key validation, secure byte/MIME validation, private upload and document authorization | Core reference; object storage/scan adapter required |
 | `i18n` | Translation dictionary and fallback | Core reference |
 | `import-export` | Bulk validation, duplicate detection and safe CSV export | Core reference |
-| `observability` | Correlation IDs, safe external messages | Core reference |
+| `observability` | Server-generated correlation IDs, safe external messages and redacted request telemetry | Core reference |
 | `app-management` | APK version/release mandatory and optional policies | Core reference |
-| `payments` | Checkout signature verification, provider registry, webhook HMAC + idempotency, partial/full refunds with fee deduction, reconciliation, settlement split, optional DB migrations | Core reference; live gateway integration still required |
+| `payments` | Checkout signatures, webhook HMAC/replay protection, refunds, reconciliation and settlement helpers | Core reference; live gateway integration required |
 
-**Future adapters:** NestJS decorator/guard, Hono/Express routes, Spring Boot starter, React/Expo reusable UI components, PostgreSQL repositories, Cloudflare D1 repositories, object storage, SMTP/WhatsApp/SMS live providers, live Razorpay payment/refund service adapters, chart/map UI, streaming/report workers, multi-tenant provisioning. These remain *planned*, not represented as complete merely because an abstraction exists.
+## Optional adapters
 
-## Optional integration adapters
+- `postgres`: tenant-scoped repository, RLS transaction wrapper and durable security/session/OTP/rate-limit store.
+- `d1`: Cloudflare D1 query adapter plus atomic auth/session/OTP/rate-limit store; tenant predicates required because D1 has no RLS.
+- `node-http`: secure Fetch API handler with auth, permission, CORS/CSRF, headers, rate limits and request-body caps.
+- `nextjs`: Next.js App Router wrapper over the secure Fetch API handler.
+- `storage`: ClamAV INSTREAM scanner; upload service requires private storage and owner checks.
+- `providers`: server-only Resend/Twilio/Razorpay adapters using exact HTTPS host allowlists and response limits.
+- `java`: dependency-free JDK policy reference.
 
-`--adapters postgres` includes a tenant-scoped PostgreSQL repository plus RLS transaction wrapper; `--adapters d1` includes a Cloudflare D1 query adapter; `--adapters node-http` shows a verified-principal route guard; `--adapters java` adds a dependency-free JDK policy reference. `--ui next-admin` includes eight React/Next.js screens/components for users, roles, field surveys, notifications, reporting, CMS, geographical assignments and navigation. `--db postgres|d1` adds starter migrations for new databases. These adapters are code examples: wire them into the consuming framework and run integration/UAT tests.
+`--ui next-admin` includes React/Next reference screens. `--db postgres|d1` includes new-app migrations. Adapters must be wired into the consuming framework and pass integration/UAT tests.

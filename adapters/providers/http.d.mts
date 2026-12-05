@@ -1,0 +1,1 @@
+export function createServerHttpTransport(options:{fetchImpl?:typeof fetch;timeoutMs?:number;maxResponseBytes?:number;allowedHosts:string[]}): (url:string,request?:{method?:string;headers?:Record<string,string>;body?:unknown})=>Promise<any>;

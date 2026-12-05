@@ -9,6 +9,6 @@ export function allowedScoped({actor,resource,action,roleGrants,target,containsG
  return assignments.some(a=>a.active===true&&a.tenantId===actor.tenantId&&a.geographyId&&
     actor.roles.includes(a.roleCode)&&allowedSimple({roles:[a.roleCode],roleGrants,resource,action})&&
     (a.functionCode===resource||a.functionCode==='*')&&
-    containsGeography({level:a.level,id:a.geographyId,tenantId:actor.tenantId},{level:target.level,id:target.geographyId,tenantId:target.tenantId}));
+    containsGeography({level:a.level,id:a.geographyId,tenantId:actor.tenantId},{level:target.level,id:target.geographyId,tenantId:target.tenantId})===true);
 }
 export function requireScoped(input){if(!allowedScoped(input))throw new Error('Scoped access denied');return true;}
