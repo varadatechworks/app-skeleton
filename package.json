@@ -1,14 +1,17 @@
 {
   "name": "@varada/app-skeleton",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "Selectable, dependency-light application building blocks for Varada projects",
-  "engines": {"node": ">=20"},
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "coverage": "node --experimental-test-coverage --test tests/*.test.mjs",
     "modules": "node tools/create-app.mjs --list",
-    "new": "node tools/create-app.mjs"
+    "new": "node tools/create-app.mjs",
+    "security:test": "node --test tests/security.test.mjs tests/sessions.test.mjs tests/otp.test.mjs tests/node-http-security-adapter.test.mjs tests/nextjs-security-adapter.test.mjs tests/storage-secure-upload.test.mjs tests/clamav-adapter.test.mjs tests/postgres-security-adapter.test.mjs tests/d1-security-adapter.test.mjs tests/providers-http.test.mjs"
   }
 }

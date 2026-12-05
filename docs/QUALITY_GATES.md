@@ -1,23 +1,29 @@
-# Foundation quality and integration gates
+# Foundation quality and security gates
 
-## Automatic verification
+## CI
 
-`.github/workflows/ci.yml` runs on every pull request, on pushes to `main`, and when dispatched manually. It runs Node.js unit and negative-path tests, Node coverage collection, TypeScript contract checking, and isolated Cloudflare D1 migration validation. CI failure blocks readiness; repository administrators should additionally **enable branch protection requiring the Foundation CI check**, which needs GitHub settings permissions.
+`.github/workflows/ci.yml` runs on pull requests, pushes to `main` and manual dispatch. It runs Node unit/negative-path tests, coverage, real PostgreSQL migrations/RLS/idempotency/session/OTP/rate-limit tests, TypeScript contract checks, dependency advisory audit and D1 migration/integrity validation. Require the Foundation CI status check on protected branches. CI secrets and database credentials are local ephemeral test values only.
+
+## Security gates before merging
+
+1. New authentication, authorization, tenant, upload, payment or provider code must include negative tests (invalid/expired/tampered token, wrong tenant, missing permission, replay, rate-limit outage, malformed/oversized body, scanner unavailable, and provider failure).
+2. All dynamic SQL values are parameterized; identifiers are allowlisted. Every shared-tenant query and job is tenant-scoped. PostgreSQL runtime role must not own tables or have `BYPASSRLS`.
+3. No secrets, tokens, OTPs, PII, presigned URLs or raw provider errors in logs. Use server-generated correlation IDs and redacted audit metadata.
+4. External HTTP calls use HTTPS exact host allowlists, redirect rejection, timeout and bounded responses. Never let request data choose an arbitrary server-side URL.
+5. Uploaded content is size-limited, signature-checked, owner/tenant-authorized and malware-scanned before it becomes downloadable.
+6. Payment webhooks verify raw bytes and use a durable atomic replay marker with the business write. Checkout redirect is not evidence of capture.
+7. Review migration rollback/forward compatibility and run concurrency tests for refresh rotation, approvals, webhook idempotency and refunds.
 
 ## Webhook replay invariant
 
-`modules/payments/index.mjs` verifies the HMAC against the **unaltered raw request bytes** before parsing the body. The durable idempotency key is the signed raw body SHA-256 digest scoped to the **server-resolved** tenant and payment provider. A caller-supplied event identifier is still required for the integration contract, but changing that identifier does **not** permit reprocessing the same signed payload.
+`modules/payments/index.mjs` verifies HMAC against unaltered raw body bytes before JSON parsing. A durable idempotency key uses the signed raw-body SHA-256 digest scoped to the server-resolved tenant and provider. The injected `runOnce` must use a persistent unique constraint and a transaction that includes the business operation. Confirm provider event semantics and correlate provider IDs against server-owned payment intents; never trust tenant/provider selection from request JSON.
 
-The injected `idempotencyStore.runOnce(key, callback)` must implement a persistent unique constraint and an atomic transaction encompassing the business operation and replay marker. An in-memory map or a read-then-insert sequence is **not** safe across workers or concurrent requests. Distinct signed payloads remain distinct; confirm actual provider event semantics and correlate provider IDs against server-owned payment intents before creating business effects.
+## External production evidence still required
 
-Important: replay-proofing is not a substitute for checking the request's provider origin, secret rotation process, whether provider webhooks include delivery timestamps, nor for enforcing allowed payment state transitions. Do not expose a webhook endpoint that trusts a tenant ID or provider selection from the untrusted request body. Resolve it from your webhook endpoint/configuration.
+- Secret scanning/dependency alerts enabled in repository settings; app-specific SCA/SAST/DAST and independent penetration test.
+- Actual Cloudflare D1 concurrency test and deployed Postgres RLS verification under a non-owner runtime role.
+- Real ClamAV, private object bucket, signed URL, encryption and lifecycle verification.
+- Provider sandbox/live reconciliation, email/SMS consent, WAF limits, backup/restore and incident drills.
+- Named customer UAT signoff with environment, build SHA, evidence and known defects.
 
-## Remaining production acceptance criteria
-
-1. Implement and test transaction-safe PostgreSQL/D1 idempotency repositories and crash/retry behavior.
-2. Add live provider sandbox integration and reconcile payment/refund/settlement state with actual provider records.
-3. Add standardized NestJS/Next.js/Expo adapters, including secure authentication, MFA, refresh/session revocation, role/location/tenant predicates.
-4. Add database-backed outbox, notifications, consent, retry and DLQ handling.
-5. Add CI security advisories, secret scanning, dependency pinning, backup-restore drills, migration rollback rehearsals, and end-to-end UAT.
-
-The app skeleton remains a **reference library** until each consuming application passes its own integration and security tests. Passing foundation CI does not certify any deployed customer application.
+This repository is a reference foundation, not a deployed or security-certified product.

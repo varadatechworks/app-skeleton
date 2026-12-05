@@ -1,0 +1,1 @@
+export function createClamAvScanner(options?:{host?:string;port?:number;enabled?:boolean;timeoutMs?:number;maxBytes?:number;chunkBytes?:number}):{scan(content:Uint8Array):Promise<{status:'clean'|'infected'|'skipped'}>};

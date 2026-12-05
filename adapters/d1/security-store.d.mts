@@ -1,0 +1,3 @@
+export function createD1SecurityStore(db:{prepare(sql:string):any;batch(statements:any[]):Promise<any[]>}):{
+ createSession(session:any):Promise<true>;rotateSession(input:any):Promise<any>;revokeTokenHash(tokenHash:string):Promise<boolean>;revokeFamily(familyId:string):Promise<number>;revokeUserSessions(input:{userId:string;tenantId:string}):Promise<number>;incrementRateLimit(input:{keyDigest:string;windowStart:number}):Promise<number>;cleanupRateLimits(beforeWindow:number):Promise<number>;issueOtp(input:any):Promise<boolean>;consumeOtp(input:any):Promise<boolean>;revokeOtp(input:any):Promise<boolean>
+};

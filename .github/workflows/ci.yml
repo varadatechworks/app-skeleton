@@ -16,7 +16,7 @@ concurrency:
 jobs:
   unit-and-contracts:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -44,22 +44,32 @@ jobs:
         run: npm test
       - name: Run coverage tests
         run: npm run coverage
-      - name: Install PostgreSQL test driver (CI only)
-        run: npm install --no-save --ignore-scripts pg@8.13.1
-      - name: Verify real PostgreSQL transaction, RLS and concurrent replay
+      - name: Prepare temporary dependency audit lock
+        run: npm install --package-lock-only --ignore-scripts --save-dev pg@8.16.3
+      - name: Install locked CI dependencies
+        run: npm ci --ignore-scripts
+      - name: Check dependency advisories
+        run: npm audit --audit-level=high
+      - name: Verify real PostgreSQL migrations, RLS and security stores
         env:
           SKELETON_PG_TEST_URL: postgresql://postgres:postgres@localhost:5432/skeleton_test
         run: node --test tests/postgres-live.test.mjs
       - name: Check TypeScript contracts
         run: npx --yes -p typescript@5.9.3 tsc -p tsconfig.types.json --noEmit
+      - name: Compile JDK policy reference
+        run: javac -d /tmp/varada-java adapters/java/VaradaPolicies.java
+      - name: Check JavaScript syntax
+        run: find modules adapters tools examples -name '*.mjs' -print0 | xargs -0 -n1 node --check
       - name: Validate Cloudflare D1 schema
         run: |
           python3 - <<'PY'
           import sqlite3
           db = sqlite3.connect(':memory:')
-          for migration in ('sql/d1/0001_core.sql', 'sql/d1/0002_payments.sql'):
+          db.execute('PRAGMA foreign_keys=ON')
+          for migration in ('sql/d1/0001_core.sql', 'sql/d1/0002_payments.sql', 'sql/d1/0003_security.sql'):
               with open(migration, encoding='utf-8') as f:
                   db.executescript(f.read())
           assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
-          print("D1 migrations applied; integrity check passed.")
+          assert db.execute("PRAGMA foreign_key_check").fetchall() == []
+          print("D1 migrations applied; integrity and foreign-key checks passed.")
           PY

@@ -1,31 +1,69 @@
-# Integrating skeleton modules
+# Integrating skeleton modules securely
 
-Run `node tools/create-app.mjs --list`, select the required modules and generate into a **new** project directory. Optional `--adapters postgres,d1,node-http,java`, `--db postgres|d1` and `--ui next-admin` copy integration examples and starter code. Import the chosen module with `import { ... } from './modules/<id>/index.mjs'`; pure ESM works in modern Node and transpiler-enabled TypeScript projects.
+## Generate a project
 
-**NestJS / Express / Hono:** map authenticated claims from a verified backend token into a server-owned `actor` object; pass that to authorization/tenant checks in request guards. Keep database access behind repositories and wrap approvals, payments and identity writes in transactions. Wire notification providers through dependency injection; no runtime secrets in source.
+```bash
+node tools/create-app.mjs --list
+node tools/create-app.mjs --project secure-marketplace --modules identity,authorization,geo,notifications,reporting,admin,security,storage,payments --adapters postgres,node-http,storage,providers --db postgres --ui next-admin --out /tmp
+node tools/create-app.mjs --project secure-edge-app --modules identity,authorization,security,storage --adapters d1,node-http,storage --db d1 --out /tmp
+```
 
-**Next.js / React:** use `templates/next-admin/AdminSidebar.tsx` as a simple reference for a permission-based menu. The backend remains authoritative; the sidebar only improves UX. React 18+ and Next.js are provided by the consuming application.
+The generator resolves transitive module dependencies and copies selected adapters, migrations, templates and matching tests. `--db postgres|d1` includes the security dependencies and migrations. Generated projects still need application-specific routes, UI, DB/provider configuration and UAT.
 
-**Spring Boot / Java:** model contracts (module IDs, roles, scope types, status/state machines, event GPS and money minor units) rather than importing JavaScript into the JVM. Build Spring services implementing the same conditions and run contract parity tests.
+## Secure HTTP boundary (Node / Next.js)
 
-**Postgres / Neon:** start from `sql/postgres/0001_core.sql` in a new database and add business-specific tables. For **Cloudflare D1**, start from `sql/d1/0001_core.sql`. Do not apply either baseline to an existing app without a schema diff and migration plan. Tenant-bound DB policies or query predicates are mandatory in shared SaaS. Keep D1 and Postgres migrations distinct.
+```js
+import { createJwtService, createPrincipalResolver, createAuthRateLimiter, resolveClientAddress } from './modules/security/index.mjs';
+import { createPgSecurityStore } from './adapters/postgres/security-store.mjs';
+import { createSecureFetchHandler } from './adapters/node-http/secure-handler.mjs';
 
-**Verification:** `npm test` is pure local Node. `npm run coverage` measures the reference library's unit tests; it is not application end-to-end coverage. Automated Foundation CI runs on pull requests and main. See docs/QUALITY_GATES.md and docs/RELEASE_UAT.md. The CI suite does not replace real database, provider or customer E2E tests.
+const securityStore = createPgSecurityStore(pgPool);
+const jwt = createJwtService({ keys: jwtKeyRing, activeKid, issuer, audience });
+const verifyPrincipal = createPrincipalResolver({ jwt, loadPrincipal: ({userId, tenantId}) => userRepository.loadActiveMembership({userId, tenantId}) });
+const rateLimiter = createAuthRateLimiter({ store: securityStore, keySecret: rateLimitSecret, limit: 10, windowSeconds: 60 });
 
-**TypeScript:** accompanying `.d.mts` declarations resolve `.mjs` imports in `moduleResolution: NodeNext` and support type-aware consumers. Core authorization/geo/billing/notification/tenant contracts have stronger types; remaining declarations are reference signatures and should be narrowed in domain APIs. Try `tsc -p tsconfig.types.json` if TypeScript is installed; no TypeScript dependency is needed for Node tests.
+export const POST = createSecureFetchHandler({
+  verifyPrincipal, authorize: accessPolicy.authorize, feature: 'orders', action: 'create', allowedMethods: ['POST'],
+  handler: async (request, actor) => Response.json(await orderService.create(actor, await request.json())),
+  allowedOrigins: ['https://app.example.com'], production: true,
+  rateLimiter, resolveClientKey: (request, context) => resolveClientAddress({remoteAddress: context.socketRemoteAddress, forwardedFor: request.headers.get('x-forwarded-for'), trustedProxyAddresses}),
+  maxBodyBytes: 1_000_000, permissionsPolicy: 'camera=(self), microphone=(), geolocation=(self)'
+});
+```
 
+`context.socketRemoteAddress` must come from the actual server socket or trusted ingress integration. Do not derive it from a client-supplied forwarded header. The handler requires a verified principal and a boolean authorization result; it adds security headers and no-store responses, enforces body limits, and returns generic errors. Cookie auth additionally requires `expectedOrigin` in the allowlist and a CSRF cookie/header pair.
 
-## Executable integration adapters (reference)
+`adapters/nextjs/index.mjs` exports `createNextRoute` as a wrapper over the same secure boundary. If a Next deployment cannot supply a trusted socket client key, place rate limiting at the ingress or provide a trusted adapter; do not guess the IP from headers.
 
-- NestJS: `adapters/nestjs/index.mjs` exports `createNestGuard`. Inject cryptographically verified session and RBAC services; the consuming NestJS project owns dependency injection and middleware.
-- Next.js: `adapters/nextjs/index.mjs` exports `createNextRoute`, which denies anonymous/unauthorized requests and disables private response caching.
-- Expo: `adapters/expo/index.mjs` and `adapters/expo/secure-session.mjs` support HTTPS API calls and `expo-secure-store` via injection. Backend-enforced permissions remain mandatory.
-- PostgreSQL: apply `sql/postgres/0003_idempotency.sql` in a NEW database and inject a real `pg.Pool` into `createPgIdempotencyStore`. Every business write triggered by the callback must use the **supplied transaction client**, with tenant verified by the server.
-- Providers: `adapters/providers/notifications.mjs` contains Resend and Twilio sender adapters and `adapters/providers/razorpay.mjs` contains server-side Razorpay REST calls. Secrets must be server environment values. Wrap notification submissions with a durable outbox; payment adapter REST responses need a mapping layer into `confirmCapturedPayment` contracts.
+## Refresh sessions and OTP
 
-**Do not use a sample client or provider directly as a complete live payment, messaging, or identity system.** See `docs/RELEASE_UAT.md` for the required real-provider and customer signoff gates.
+```js
+import { createRefreshSessionManager } from './modules/security/sessions.mjs';
+import { createOtpManager } from './modules/security/otp.mjs';
+const sessions = createRefreshSessionManager({ store: securityStore, issueAccessToken: claims => jwt.issueAccessToken(claims) });
+const otp = createOtpManager({ store: securityStore, rateLimiter, secret: otpSecret, send: consentedOtpDelivery });
+```
 
+Call `sessions.revokeAll({userId,tenantId})` after password reset, credential compromise or account-wide security changes. It increments the DB token version and revokes refresh sessions. The consuming app supplies the password hasher (Argon2id or bcrypt cost >=12), password reset workflow, OTP delivery and action-specific MFA policy.
 
-## Durable notifications (PostgreSQL)
+## Private uploads and malware scan
 
-Apply `sql/postgres/0004_outbox_leases.sql` after the baseline schema, then use `adapters/postgres/outbox.mjs` to claim, deliver and acknowledge records. The tenant must be server-verified; the worker uses `FOR UPDATE SKIP LOCKED`, attempt counters, bounded leases and a `dead_letter` state. Message delivery remains **at least once**: a crash after provider acceptance but before DB acknowledgement may redeliver. Use provider-supported idempotency keys where available, alert on dead-letter rows, and carefully monitor claim expiration. Do not include raw provider errors or OTPs in the persisted failure code.
+```js
+import { createClamAvScanner } from './adapters/storage/clamav.mjs';
+import { createSecureUploadService } from './modules/storage/secure-upload.mjs';
+const scanner = createClamAvScanner({host: process.env.CLAMAV_HOST, port: 3310, enabled: true});
+const uploads = createSecureUploadService({storage: privateObjectStore, scanner, authorize: entityPolicy, record: documentRepository.insert});
+```
+
+The storage adapter must implement private writes, create-only semantics (`ifNoneMatch`), object deletion for rollback, tenant-prefixed keys and short-lived signed downloads. Only `status:'clean'` permits persistence. A production app must block uploads when ClamAV is disabled or unavailable.
+
+## Database and provider setup
+
+- PostgreSQL: apply `sql/postgres/0001_core.sql` through `0005_security_sessions.sql` to a new database. Runtime role must be non-owner and `NOBYPASSRLS`; tenant transactions use `SET LOCAL app.tenant_id` on the same connection.
+- D1: apply `sql/d1/0001_core.sql`, `0002_payments.sql`, `0003_security.sql`. D1 has no RLS; every tenant-owned query must bind tenant ID from verified principal. Use `adapters/d1/security-store.mjs` for atomic auth/session and OTP operations.
+- Provider HTTP clients: `adapters/providers/http.mjs` requires explicit exact host allowlists, rejects redirects and caps response bytes. Credentials remain server-only.
+- Payment: verify HMAC over raw bytes, cap body size, resolve provider/tenant from endpoint configuration, and use durable idempotency inside the same transaction as business effects. Confirm captured amount/order with provider before fulfillment.
+
+## Verification
+
+Run `npm test`, `npm run coverage`, `tsc -p tsconfig.types.json`, Java reference compilation and D1 migrations. CI runs a real PostgreSQL role/RLS/refresh/OTP/rate-limit/idempotency test. Passing these library checks does not replace app-specific integration, penetration, mobile, accessibility or customer UAT.

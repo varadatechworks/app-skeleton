@@ -1,21 +1,35 @@
-# Architecture and selection model
+# Architecture and security composition model
 
 ```mermaid
 flowchart TD
-  A[New project specification] --> B[Module catalog and generator]
-  B --> C[Domain-specific application]
-  C --> D[Web / Mobile / Admin UI adapters]
-  C --> E[Identity + Access + Tenant boundary]
-  E --> F[Domain modules: surveys, CMS, reporting, commerce]
-  F --> G[Interfaces: notifications, payments, object storage]
-  F --> H[Persistence adapters: Postgres / Cloudflare D1]
-  F --> I[Audit, location evidence and observability]
+  A[Client / mobile / partner] --> B[HTTPS ingress / WAF]
+  B --> C[Secure route boundary]
+  C --> D[JWT validation / OTP / rate limit / CSRF]
+  D --> E[Database-backed principal + current roles]
+  E --> F[Feature + action + tenant + geography authorization]
+  F --> G[Domain service / transaction]
+  G --> H[Postgres RLS or D1 tenant predicates]
+  G --> I[Append-only audit + outbox]
+  G --> J[Payment / messaging / private storage adapters]
+  J --> K[ClamAV / provider host allowlist / idempotency]
 ```
 
-**Composition choices:** `authorization/simple` is appropriate for small admin/customer/operator portals; `authorization/scoped` adds *multiple functional roles + app features + geography ownership*. Keep geography and functional responsibility independent: permission to edit a field report does not itself grant access to another district. Both authorization modes require authenticated identity from the consuming app.
+## Trust boundaries
 
-`admin` uses **operations** (Jnapanam-like) or **governance** (SST-like) navigation presets. Apps may use both, filter by permission, and add product-specific screens. `notifications` selects one or more adapters for SMTP/email, SMS, WhatsApp, push and in-app. `reporting` supports predefined metrics or allowlisted ad hoc dimensions; never execute user-supplied SQL.
+- The client never supplies trusted `userId`, `tenantId`, roles, geography assignments, price or payment status. A server-verified principal and database lookup supply these values.
+- JWTs carry identity/tenant/token-version claims, not role grants. `createPrincipalResolver` reloads account status and current roles per request; a role change, account disable or token-version bump invalidates stale access.
+- Refresh/OTP persistence and shared rate limits are durable. No process-local map is acceptable for multi-replica auth state.
+- Tenant authorization is checked at service and repository boundaries. PostgreSQL RLS is forced on tenant tables; D1 has no RLS, so every tenant-owned query must carry a verified tenant predicate.
+- The only intentionally global auth tables are the digest-only refresh lookup (to find tenant before refresh validation) and HMAC rate-limit buckets. Neither stores plaintext credentials or user IDs.
+- Uploads are private by default: verify owner/tenant, inspect bytes, malware-scan, write private object, then commit metadata. A `skipped` scanner result is not clean.
+- Payment and provider adapters run server-side, use explicit host allowlists, raw-body HMAC verification and durable idempotency. Browser redirects are never payment evidence.
 
-`tenant` must be enforced in the query layer and jobs, not just in frontend menus. PlayNexa's three hosting options are deployment arrangements, **not capability tiers**. Single tenant and shared SaaS must behave identically from a feature perspective and maintain strict data separation.
+## Composition choices
 
-**Avoid genericizing everything:** Booking slot capacity, product inventory, community donations, wedding vendors, vegetables cut sizes, and printing 3D quotations are domain modules owned by their applications. Promote them into this library only after two distinct consumers demonstrate a stable contract.
+`authorization/simple` suits small admin/customer/operator portals; `authorization/scoped` adds multiple functional roles plus geography ownership. Geography and functional responsibility remain independent. A field-report permission does not grant access to another district.
+
+`admin` offers operations (Jnapanam-like) and governance (SST-like) navigation presets. `notifications` supports email, SMS, WhatsApp, push and in-app, with consent and dry-run. `reporting` uses allowlisted aggregates; never execute user SQL.
+
+The secure fetch handler can be used by Node/Next-compatible handlers. NestJS, Spring Boot and background jobs must install equivalent authentication, authorization, rate-limit and audit filters. The library does not automatically secure every framework endpoint.
+
+**Avoid genericizing everything:** booking capacity, product inventory, community donations, wedding vendors, cut sizes and print-production routing belong to domain modules. Promote a feature only after multiple consumers demonstrate a stable contract.

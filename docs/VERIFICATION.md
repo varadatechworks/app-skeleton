@@ -1,21 +1,22 @@
-# Verification record — 2026-11-09
+# Verification record — 2026-12-05
 
 | Check | Result |
 |---|---|
-| Local Node.js `npm test` | **49 tests passed, 0 failed**, including negative-path authorization, tenant scope, GPS, survey, approval, CMS, notification, pricing, payment webhook and starter generation checks |
-| Generator dependency closure | Passed: selected modules, adapter, database template, UI components and tests copied into an isolated generated project; generated unit tests passed |
-| Cloudflare D1 / SQLite starter schema | Executed successfully against in-memory SQLite: **22 baseline tables; 27 including payment extension**, indexes created; cross-tenant role assignments and geography parent pointers rejected by foreign keys |
-| Java reference compilation | `javac -d /tmp/varada-java adapters/java/VaradaPolicies.java` passed |
-| TypeScript contract compilation | `tsc -p tsconfig.types.json` passed for primary typed ESM contracts (requires TypeScript on developer machine) |
-| JavaScript syntax | `node --check` passed for library modules and adapters |
-| Real external email/SMS/WA/payment deliveries | **Not attempted** (requires consent, credentials and provider sandbox) |
-| PostgreSQL actual migration and RLS | **Not run on a live Postgres instance**; validate in a disposable database before deployment |
-| React/Next.js templates | **Reference components, not mounted or browser UAT tested**; integrate and typecheck with your app's React dependencies |
-| Integration, penetration, load, mobile and production UAT | **Not run** |
-| GitHub target push/PR | **Performed**; foundation pushed to `main` of `varadatechworks/app-skeleton` |
+| Local Node.js `npm test` | **83 passed, 0 failed, 1 skipped**. The skipped test is the real PostgreSQL integration test, which runs in CI with its database service. |
+| Security-focused test suite | **30 passed, 0 failed** covering JWT, DB-backed principal checks, token rotation/replay, OTP, distributed throttling, CORS/CSRF, request caps, secure fetch handler, file signatures, ClamAV protocol and provider host/response limits. |
+| Generator dependency closure | Passed: security module, Postgres/D1 stores, ClamAV, Next/Node adapters and matching tests copied into isolated generated apps; generated tests passed. |
+| Coverage | **93.99% statements, 78.91% branches, 90.92% functions** across all instrumented files. This includes test code and the skipped live-Postgres test file; it is not production application coverage. |
+| Cloudflare D1 / SQLite migrations | **31 tables** after migrations 0001–0003; integrity and foreign-key checks passed. `app_users.token_version` added successfully. |
+| TypeScript contracts | `tsc -p tsconfig.types.json` passed, including new security declarations. |
+| Java reference | `javac -d /tmp/varada-java adapters/java/VaradaPolicies.java` passed. |
+| JavaScript syntax | `node --check` passed for modules, adapters, tools and examples. |
+| Real PostgreSQL migrations/RLS/security store | Integration test added to CI; **not run in this local environment**. CI applies 0001–0005 and exercises RLS, idempotency, refresh replay/token-version invalidation, OTP and shared rate limits with a non-owner `NOBYPASSRLS` role. |
+| Real Cloudflare D1 concurrency | Not run; local D1 adapter tests use a controlled fake and SQLite validates migrations. |
+| Live ClamAV/object storage/email/SMS/payment providers | Not run; ClamAV INSTREAM protocol was tested against local mock TCP scanners. Real service credentials and UAT are required. |
+| SAST/DAST/penetration test and production deployment | Not run. |
 
-The code coverage CLI instruments tests as well as modules. Its overall figure is therefore **not** production application coverage. No code is certified bug-free or production-ready by these checks alone.
+## Security implementation summary
 
-## Payment foundation additions — 2026-11-09
+Added `modules/security` (JWT, current-role principal resolution, rate limiting, CORS/CSRF, headers, body caps, password policy and startup secret checks), refresh-session and OTP lifecycle, PostgreSQL/D1 persistence, secure Node/Next fetch boundary, ClamAV INSTREAM scanner, byte-signature and entity-owner upload pipeline, provider HTTPS host allowlists and bounded responses. Updated audit redaction, correlation IDs, webhook body caps, scoped-geography fail-closed behavior, migrations, generator, CI and security documentation.
 
-Added provider-neutral checkout signature verification, capture confirmation, refunds with partial/deduction guards, reconciliation and fee settlement arithmetic, plus PostgreSQL and D1 optional payment migrations. Local Node tests: **49 passed, 0 failed**. Both D1 migrations validated with SQLite. **No live gateway, refunds, settlements or payout integrations were executed.**
+**Release status:** source-level foundation hardening completed and locally verified. Do not call any consuming application production-ready until its routes, secret store, WAF, database role, object bucket, scanner, providers, monitoring and UAT are verified.
