@@ -9,13 +9,14 @@ permissions:
   contents: write
 jobs:
   apply:
+    if: contains(github.event.head_commit.added, '.bootstrap/security-hardening.tar.xz.b64') || contains(github.event.head_commit.modified, '.bootstrap/security-hardening.tar.xz.b64')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Decode, verify and apply patch
         env:
-          EXPECTED_SHA256: 17aef9ab16ffe4b125fca08a20c3f9865ea9f736248bcf3099aefa271d2390b5
+          EXPECTED_SHA256: 55d0b20dbf3917dc74a6ce4afdd9693533e3b38db3270fb86851023ca5cae9f6
         run: |
           set -euo pipefail
           mkdir -p /tmp/security-hardening
@@ -23,7 +24,6 @@ jobs:
           echo "${EXPECTED_SHA256}  /tmp/security-hardening/patch.tar.xz" | sha256sum -c -
           tar -xJf /tmp/security-hardening/patch.tar.xz -C .
           rm -rf .bootstrap
-          rm -f .github/workflows/apply-security-hardening.yml
       - name: Run unit and negative-path tests
         run: npm test
       - name: Check TypeScript contracts
