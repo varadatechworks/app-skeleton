@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Decode, verify and apply patch
         env:
-          EXPECTED_SHA256: ba0cc82a84c6c01c66fb5a0587536318d0266bcc6fce2b03e4adae39c8faf618
+          EXPECTED_SHA256: 17aef9ab16ffe4b125fca08a20c3f9865ea9f736248bcf3099aefa271d2390b5
         run: |
           set -euo pipefail
           mkdir -p /tmp/security-hardening
